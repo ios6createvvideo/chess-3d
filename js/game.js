@@ -34,6 +34,8 @@ class Chess3DApp {
     this.autoFlip = false;
     this.particlesEnabled = true;
     this.topView = false;
+    this.is2DMode = false;
+    this.viewSide = 'w';
 
     // Selection & interaction
     this.selectedSquare = null;
@@ -529,6 +531,90 @@ class Chess3DApp {
         }
       }
     }
+
+    if (this.is2DMode) {
+      this._render2DBoard();
+    }
+  }
+
+  _render2DBoard() {
+    const boardEl = document.getElementById('board-2d');
+    if (!boardEl) return;
+    boardEl.innerHTML = '';
+
+    const board = this.chess.board();
+    const flipped = this.viewSide === 'b';
+    const viewer = this._getViewerColor();
+    const visibleSet = this.fogOfWar ? computeVisibleSquares(this.chess, viewer) : null;
+    const attackedSet = this.threatRadar
+      ? computeAttackedSquares(this.chess, viewer === 'w' ? 'b' : 'w')
+      : null;
+    const kingInCheckSq = this.chess.inCheck() ? this._findKingSquare(this.chess.turn()) : null;
+    const legalMap = new Map(this.legalTargets.map((m) => [m.to, Boolean(m.captured)]));
+
+    for (let vr = 0; vr < 8; vr++) {
+      for (let vc = 0; vc < 8; vc++) {
+        const r = flipped ? 7 - vr : vr;
+        const c = flipped ? 7 - vc : vc;
+        const sq = FILES[c] + (8 - r);
+        const isLight = (r + c) % 2 === 0;
+        const fogged = this.fogOfWar && !visibleSet.has(sq);
+
+        const cell = document.createElement('div');
+        cell.className = `sq-2d ${isLight ? 'light' : 'dark'}`;
+        if (fogged) cell.classList.add('fogged');
+        if (this.lastMove && (this.lastMove.from === sq || this.lastMove.to === sq)) {
+          cell.classList.add('last-move');
+        }
+        if (this.selectedSquare === sq) cell.classList.add('selected');
+        if (kingInCheckSq === sq) cell.classList.add('in-check');
+        if (attackedSet && attackedSet.has(sq)) cell.classList.add('threat');
+
+        if (vc === 0) {
+          const rankLbl = document.createElement('span');
+          rankLbl.className = 'coord-2d rank';
+          rankLbl.textContent = String(8 - r);
+          cell.appendChild(rankLbl);
+        }
+        if (vr === 7) {
+          const fileLbl = document.createElement('span');
+          fileLbl.className = 'coord-2d file';
+          fileLbl.textContent = FILES[c];
+          cell.appendChild(fileLbl);
+        }
+
+        const p = board[r][c];
+        if (p && (!fogged || p.color === viewer)) {
+          const pieceEl = document.createElement('span');
+          pieceEl.className = `piece-2d ${p.color}`;
+          pieceEl.textContent = PIECE_GLYPHS[p.color][p.type];
+          cell.appendChild(pieceEl);
+        }
+
+        if (legalMap.has(sq)) {
+          const mark = document.createElement('span');
+          mark.className = legalMap.get(sq) ? 'legal-ring' : 'legal-dot';
+          cell.appendChild(mark);
+        }
+
+        cell.addEventListener('click', () => this._handleSquareClick(sq));
+        boardEl.appendChild(cell);
+      }
+    }
+  }
+
+  _set2DMode(enabled) {
+    this.is2DMode = enabled;
+    const wrapper = document.getElementById('board-2d-wrapper');
+    const btn2d = document.getElementById('btn-2d-mode');
+    const btnTop = document.getElementById('btn-top-view');
+    wrapper.classList.toggle('hidden', !enabled);
+    btn2d.classList.toggle('btn-active', enabled);
+    if (enabled) {
+      this.topView = false;
+      btnTop.classList.remove('btn-active');
+      this._render2DBoard();
+    }
   }
 
   _addTileRing(sq, color, opacity, asDot) {
@@ -609,6 +695,12 @@ class Chess3DApp {
       this._refreshOverlays();
       return;
     }
+
+    this._handleSquareClick(clickedSquare);
+  }
+
+  _handleSquareClick(clickedSquare) {
+    if (!this._canPlayerInteract()) return;
 
     // If clicking a legal target, execute move
     const chosenMove = this.legalTargets.find((m) => m.to === clickedSquare);
@@ -940,19 +1032,31 @@ class Chess3DApp {
   }
 
   _setCameraSide(color) {
-    this.topView = false;
-    const z = color === 'w' ? 10.2 : -10.2;
-    this.cameraGoal = new THREE.Vector3(0, 9.6, z);
+    this.viewSide = color;
+    if (this.topView) {
+      const zSign = color === 'w' ? 0.05 : -0.05;
+      this.cameraGoal = new THREE.Vector3(0, 14.5, zSign);
+    } else {
+      const z = color === 'w' ? 10.2 : -10.2;
+      this.cameraGoal = new THREE.Vector3(0, 9.6, z);
+    }
+    if (this.is2DMode) {
+      this._render2DBoard();
+    }
   }
 
   _toggleTopView() {
+    if (this.is2DMode) {
+      this._set2DMode(false);
+    }
     this.topView = !this.topView;
+    const btnTop = document.getElementById('btn-top-view');
+    if (btnTop) btnTop.classList.toggle('btn-active', this.topView);
     if (this.topView) {
-      const zSign = this.camera.position.z >= 0 ? 0.05 : -0.05;
+      const zSign = this.viewSide === 'w' ? 0.05 : -0.05;
       this.cameraGoal = new THREE.Vector3(0, 14.5, zSign);
     } else {
-      const side = this.camera.position.z >= 0 ? 'w' : 'b';
-      this._setCameraSide(side);
+      this._setCameraSide(this.viewSide);
     }
   }
 
@@ -1149,15 +1253,6 @@ class Chess3DApp {
     });
 
     // Bottom quick controls
-    document.getElementById('btn-hint').addEventListener('click', () => {
-      if (this.gameEnded || this.aiThinking) return;
-      const best = getBestMove(this.chess, 'medium');
-      if (best) {
-        this._showHintArrow(best.from, best.to);
-        this.showToast(`💡 Совет: ${best.from.toUpperCase()} → ${best.to.toUpperCase()}`);
-      }
-    });
-
     document.getElementById('btn-undo').addEventListener('click', () => {
       if (this.aiThinking || this.chess.history().length === 0) return;
       if (this.mode === 'ai') {
@@ -1179,11 +1274,15 @@ class Chess3DApp {
     });
 
     document.getElementById('btn-flip').addEventListener('click', () => {
-      const next = this.camera.position.z >= 0 ? 'b' : 'w';
+      const next = this.viewSide === 'w' ? 'b' : 'w';
       this._setCameraSide(next);
     });
 
     document.getElementById('btn-top-view').addEventListener('click', () => this._toggleTopView());
+
+    document.getElementById('btn-2d-mode').addEventListener('click', () => {
+      this._set2DMode(!this.is2DMode);
+    });
 
     // Emotes
     document.querySelectorAll('.emote-btn').forEach((btn) => {
