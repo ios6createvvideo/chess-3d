@@ -1,6 +1,6 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Chess } from 'chess.js';
+import * as THREE from '../lib/three.module.js';
+import { OrbitControls } from '../lib/OrbitControls.js';
+import { Chess } from '../lib/chess.js';
 import { THEMES, createPieceMaterial, createChessPieceMesh } from './pieces.js';
 import { getBestMove, computeVisibleSquares, computeAttackedSquares } from './engine.js';
 import { MultiplayerManager } from './multiplayer.js';
@@ -78,17 +78,30 @@ class Chess3DApp {
       },
     });
 
-    this._initScene();
-    this._buildBoard();
-    this._buildAmbientStars();
-    this._syncPiecesFromChess();
+    this.webglReady = false;
+    try {
+      this._initScene();
+      this._buildBoard();
+      this._buildAmbientStars();
+      this._syncPiecesFromChess();
+      this.webglReady = true;
+    } catch (err) {
+      console.error('WebGL init failed, falling back to 2D mode:', err);
+      this.webglReady = false;
+    }
     this._bindUI();
     if (window.innerWidth < 1024) {
       document.getElementById('sidebar').classList.add('collapsed');
     }
+    if (!this.webglReady) {
+      this._set2DMode(true);
+      this.showToast('⚠️ WebGL недоступен — включён 2D режим');
+    }
     this._startClockLoop();
     this._updateHUD();
-    this._animate();
+    if (this.webglReady) {
+      this._animate();
+    }
 
     // Auto-join if ?room=XXXXXX is in URL
     const params = new URLSearchParams(window.location.search);
@@ -320,6 +333,10 @@ class Chess3DApp {
 
   // ==================== PIECES & ANIMATION ====================
   _syncPiecesFromChess() {
+    if (!this.scene) {
+      if (this.is2DMode) this._render2DBoard();
+      return;
+    }
     for (const mesh of this.pieceMeshes.values()) {
       this.scene.remove(mesh);
     }
@@ -438,6 +455,10 @@ class Chess3DApp {
   }
 
   _refreshOverlays() {
+    if (!this.scene) {
+      if (this.is2DMode) this._render2DBoard();
+      return;
+    }
     this._clearGroup(this.highlightMeshes);
     this._clearGroup(this.threatMeshes);
     this._clearGroup(this.fogMeshes);
@@ -739,62 +760,67 @@ class Chess3DApp {
     this.lastMove = { from: move.from, to: move.to };
 
     // Handle 3D visual update with animation
-    const movingMesh = this.pieceMeshes.get(move.from);
-    const fromWorld = this._squareToWorld(move.from);
-    const toWorld = this._squareToWorld(move.to);
+    if (this.scene) {
+      const movingMesh = this.pieceMeshes.get(move.from);
+      const fromWorld = this._squareToWorld(move.from);
+      const toWorld = this._squareToWorld(move.to);
 
-    // Handle capture (including en passant)
-    let capturedSq = move.to;
-    if (move.flags.includes('e')) {
-      capturedSq = move.to[0] + move.from[1];
-    }
-    if (move.captured) {
-      const victimMesh = this.pieceMeshes.get(capturedSq);
-      if (victimMesh) {
-        this._spawnCaptureExplosion(this._squareToWorld(capturedSq), victimMesh.userData.color);
-        this.scene.remove(victimMesh);
-        this.pieceMeshes.delete(capturedSq);
+      // Handle capture (including en passant)
+      let capturedSq = move.to;
+      if (move.flags.includes('e')) {
+        capturedSq = move.to[0] + move.from[1];
       }
-      sound.playCapture();
-    } else {
-      sound.playMove();
-    }
-
-    // Move main piece
-    if (movingMesh) {
-      this.pieceMeshes.delete(move.from);
-      movingMesh.userData.square = move.to;
-      this.pieceMeshes.set(move.to, movingMesh);
-
-      this._animatePiece(movingMesh, fromWorld, toWorld, move.piece === 'n', () => {
-        // If promotion, swap mesh to promoted piece
-        if (move.promotion) {
-          this.scene.remove(movingMesh);
-          const mat = move.color === 'w' ? this.whitePieceMat : this.blackPieceMat;
-          const newMesh = createChessPieceMesh(move.promotion, move.color, mat);
-          newMesh.position.copy(toWorld);
-          newMesh.userData.square = move.to;
-          this.scene.add(newMesh);
-          this.pieceMeshes.set(move.to, newMesh);
-          this._spawnCaptureExplosion(toWorld, move.color);
+      if (move.captured) {
+        const victimMesh = this.pieceMeshes.get(capturedSq);
+        if (victimMesh) {
+          this._spawnCaptureExplosion(this._squareToWorld(capturedSq), victimMesh.userData.color);
+          this.scene.remove(victimMesh);
+          this.pieceMeshes.delete(capturedSq);
         }
-      });
-    } else {
-      this._syncPiecesFromChess();
-    }
-
-    // Handle castling rook animation
-    if (move.flags.includes('k') || move.flags.includes('q')) {
-      const rank = move.color === 'w' ? '1' : '8';
-      const rookFrom = move.flags.includes('k') ? 'h' + rank : 'a' + rank;
-      const rookTo = move.flags.includes('k') ? 'f' + rank : 'd' + rank;
-      const rookMesh = this.pieceMeshes.get(rookFrom);
-      if (rookMesh) {
-        this.pieceMeshes.delete(rookFrom);
-        rookMesh.userData.square = rookTo;
-        this.pieceMeshes.set(rookTo, rookMesh);
-        this._animatePiece(rookMesh, this._squareToWorld(rookFrom), this._squareToWorld(rookTo), false);
+        sound.playCapture();
+      } else {
+        sound.playMove();
       }
+
+      // Move main piece
+      if (movingMesh) {
+        this.pieceMeshes.delete(move.from);
+        movingMesh.userData.square = move.to;
+        this.pieceMeshes.set(move.to, movingMesh);
+
+        this._animatePiece(movingMesh, fromWorld, toWorld, move.piece === 'n', () => {
+          // If promotion, swap mesh to promoted piece
+          if (move.promotion) {
+            this.scene.remove(movingMesh);
+            const mat = move.color === 'w' ? this.whitePieceMat : this.blackPieceMat;
+            const newMesh = createChessPieceMesh(move.promotion, move.color, mat);
+            newMesh.position.copy(toWorld);
+            newMesh.userData.square = move.to;
+            this.scene.add(newMesh);
+            this.pieceMeshes.set(move.to, newMesh);
+            this._spawnCaptureExplosion(toWorld, move.color);
+          }
+        });
+      } else {
+        this._syncPiecesFromChess();
+      }
+
+      // Handle castling rook animation
+      if (move.flags.includes('k') || move.flags.includes('q')) {
+        const rank = move.color === 'w' ? '1' : '8';
+        const rookFrom = move.flags.includes('k') ? 'h' + rank : 'a' + rank;
+        const rookTo = move.flags.includes('k') ? 'f' + rank : 'd' + rank;
+        const rookMesh = this.pieceMeshes.get(rookFrom);
+        if (rookMesh) {
+          this.pieceMeshes.delete(rookFrom);
+          rookMesh.userData.square = rookTo;
+          this.pieceMeshes.set(rookTo, rookMesh);
+          this._animatePiece(rookMesh, this._squareToWorld(rookFrom), this._squareToWorld(rookTo), false);
+        }
+      }
+    } else {
+      if (move.captured) sound.playCapture();
+      else sound.playMove();
     }
 
     // Broadcast to friend if online
@@ -991,6 +1017,14 @@ class Chess3DApp {
     if (!THEMES[themeKey]) return;
     this.themeKey = themeKey;
     document.body.className = `theme-${themeKey}`;
+
+    if (!this.scene) {
+      document.querySelectorAll('.theme-chip').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.theme === themeKey);
+      });
+      if (this.is2DMode) this._render2DBoard();
+      return;
+    }
 
     const t = THEMES[themeKey];
     this.scene.background.setHex(t.bg);
