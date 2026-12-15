@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../lib/three.module.js';
 
 // Visual themes for the 3D arena, board, and pieces
 export const THEMES = {
