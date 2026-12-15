@@ -23,6 +23,11 @@
   <!-- 3D Canvas Container -->
   <div id="canvas-container"></div>
 
+  <!-- 2D Chessboard Container (hidden in 3D mode) -->
+  <div id="board-2d-wrapper" class="board-2d-wrapper hidden">
+    <div id="board-2d" class="board-2d"></div>
+  </div>
+
   <!-- Floating Emote Overlay Layer -->
   <div id="emote-layer" aria-hidden="true"></div>
 
@@ -85,10 +90,10 @@
   <!-- Bottom Quick Controls Bar -->
   <div class="bottom-bar glass">
     <div class="quick-group">
-      <button class="btn btn-sm" id="btn-hint" title="Показать лучший ход (3D стрелка)">💡 Подсказка</button>
       <button class="btn btn-sm" id="btn-undo" title="Отменить ход">↩️ Назад</button>
-      <button class="btn btn-sm" id="btn-flip" title="Повернуть камеру">🔄 Поворот</button>
-      <button class="btn btn-sm" id="btn-top-view" title="Вид сверху">📐 Сверху</button>
+      <button class="btn btn-sm" id="btn-flip" title="Повернуть доску / камеру">🔄 Поворот</button>
+      <button class="btn btn-sm" id="btn-top-view" title="Вид сверху (3D)">📐 Сверху</button>
+      <button class="btn btn-sm" id="btn-2d-mode" title="Переключить 2D / 3D режим">♟️ 2D режим</button>
     </div>
     <div class="divider"></div>
     <div class="emote-bar" title="Отправить реакцию">
@@ -176,7 +181,8 @@
             <div class="segmented" id="mp-time-select">
               <button class="seg-btn" data-val="180">⚡ 3 мин</button>
               <button class="seg-btn active" data-val="600">⏱️ 10 мин</button>
-              <button class="seg-btn" data-val="0">♾️ Без таймера</button>
+              <button class="seg-btn" data-val="1800">🕰️ 30 мин</button>
+              <button class="seg-btn" data-val="0">♾️ Нет</button>
             </div>
           </div>
 
@@ -271,6 +277,7 @@
             <button class="seg-btn" data-val="60">🚀 1 мин</button>
             <button class="seg-btn" data-val="180">⚡ 3 мин</button>
             <button class="seg-btn active" data-val="600">⏱️ 10 мин</button>
+            <button class="seg-btn" data-val="1800">🕰️ 30 мин</button>
             <button class="seg-btn" data-val="0">♾️ Нет</button>
           </div>
         </div>
